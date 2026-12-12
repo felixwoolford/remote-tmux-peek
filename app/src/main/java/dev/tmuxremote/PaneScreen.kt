@@ -151,10 +151,14 @@ internal fun PaneScreen(
         keysOpen = false
         composing = true
     }
+    fun setDirectMode(next: Boolean) {
+        if (next) directKeyboard.focusForHandoff()
+        direct = next
+    }
     fun closeComposer() {
         outputState.clearTapAnchor()
         if (composing) {
-            keyboard?.hide()
+            if (direct) directKeyboard.hide() else keyboard?.hide()
             focus.clearFocus()
             composing = false
         }
@@ -170,9 +174,8 @@ internal fun PaneScreen(
         if (!canAct || outputState.heldOutput != null || (direct && !directKeyboard.ready)) return
         anchor?.let(outputState::anchorTap)
         if (direct) directKeyboard.show() else {
-            focus.clearFocus()
             openComposer()
-            direct = true
+            setDirectMode(true)
         }
         if (click != null) {
             val connection = remote.directConnection
@@ -367,8 +370,7 @@ internal fun PaneScreen(
                                     if (!filesOpen) {
                                         TextButton(onClick = {
                                             outputState.clearTapAnchor()
-                                            focus.clearFocus()
-                                            direct = !direct
+                                            setDirectMode(!direct)
                                         }, enabled = !remote.busy && (direct || canAct),
                                             modifier = Modifier.align(Alignment.CenterStart).height(36.dp),
                                             contentPadding = PaddingValues(horizontal = 8.dp)) {
@@ -389,7 +391,7 @@ internal fun PaneScreen(
                                             }
                                         }
                                         TextButton(onClick = {
-                                            keyboard?.hide()
+                                            if (direct) directKeyboard.hide() else keyboard?.hide()
                                             focus.clearFocus()
                                             if (!filesOpen) outputState.saveScroll()
                                             direct = false
@@ -400,43 +402,45 @@ internal fun PaneScreen(
                                         }
                                     }
                                 }
-                                if (direct) {
-                                    DirectPaneInput(remote.online && pane != null && remote.preview != null, remote.directConnection,
-                                        directKeyboard) { connection, steps ->
-                                        remote.sendDirect(revision, ref, connection, steps)
+                                Box(Modifier.fillMaxWidth()) {
+                                    DirectPaneInput(direct, remote.online && pane != null && remote.preview != null,
+                                        remote.directConnection, directKeyboard) { connection, steps ->
+                                        direct && remote.sendDirect(revision, ref, connection, steps)
                                     }
-                                } else {
-                                    val draftFocus = remember { FocusRequester() }
-                                    val window = LocalWindowInfo.current
-                                    LaunchedEffect(filesOpen, window) {
-                                        if (!filesOpen) {
-                                            // A popup may still own window focus when switching from Direct.
-                                            snapshotFlow { window.isWindowFocused }.first { it }
-                                            withFrameNanos { }
-                                            if (draftFocus.requestFocus()) {
+                                    if (!direct) Column {
+                                        val draftFocus = remember { FocusRequester() }
+                                        val window = LocalWindowInfo.current
+                                        LaunchedEffect(filesOpen, window) {
+                                            if (!filesOpen) {
+                                                // Reply may have been opened from a popup that still owns window focus.
+                                                snapshotFlow { window.isWindowFocused }.first { it }
                                                 withFrameNanos { }
-                                                keyboard?.show()
+                                                if (draftFocus.requestFocus()) {
+                                                    directKeyboard.park()
+                                                    withFrameNanos { }
+                                                    keyboard?.show()
+                                                }
                                             }
                                         }
-                                    }
-                                    VerbatimTextInput {
-                                        OutlinedTextField(reply, { updateDraft(normalizePaneDraft(it).take(MAX_PANE_DRAFT_LENGTH)) },
-                                            Modifier.focusRequester(draftFocus).fillMaxWidth().heightIn(max = draftHeight).pinchFontSize(draftTextSize,
-                                                onResize = { draftTextSize = it }, onFinish = { preferences.edit().putInt("draft-font-size", it).apply() }),
-                                            minLines = 1, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace,
-                                                fontSize = draftTextSize.sp, lineHeight = (draftTextSize + 4).sp), label = { Text("Reply to pane") },
-                                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None,
-                                                autoCorrectEnabled = false, imeAction = ImeAction.None))
-                                    }
-                                    key(filesOpen) {
-                                        PaneKeyStrip(canAct = canAct && !filesOpen, hasDraft = reply.isNotBlank(), onDraft = ::updateDraft,
-                                            onSend = ::typeReply,
-                                            onWithdraw = if (lastSend != null && reply.isEmpty() && !filesOpen) ::requestWithdraw else null,
-                                            onKey = { input, modifier ->
-                                                scope.launch { remote.press(revision, ref, input, modifier) }
-                                            }, onMacro = { macro ->
-                                                scope.launch { remote.runKeyMacro(revision, ref, macro) }
-                                            })
+                                        VerbatimTextInput {
+                                            OutlinedTextField(reply, { updateDraft(normalizePaneDraft(it).take(MAX_PANE_DRAFT_LENGTH)) },
+                                                Modifier.focusRequester(draftFocus).fillMaxWidth().heightIn(max = draftHeight).pinchFontSize(draftTextSize,
+                                                    onResize = { draftTextSize = it }, onFinish = { preferences.edit().putInt("draft-font-size", it).apply() }),
+                                                minLines = 1, textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace,
+                                                    fontSize = draftTextSize.sp, lineHeight = (draftTextSize + 4).sp), label = { Text("Reply to pane") },
+                                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None,
+                                                    autoCorrectEnabled = false, imeAction = ImeAction.None))
+                                        }
+                                        key(filesOpen) {
+                                            PaneKeyStrip(canAct = canAct && !filesOpen, hasDraft = reply.isNotBlank(), onDraft = ::updateDraft,
+                                                onSend = ::typeReply,
+                                                onWithdraw = if (lastSend != null && reply.isEmpty() && !filesOpen) ::requestWithdraw else null,
+                                                onKey = { input, modifier ->
+                                                    scope.launch { remote.press(revision, ref, input, modifier) }
+                                                }, onMacro = { macro ->
+                                                    scope.launch { remote.runKeyMacro(revision, ref, macro) }
+                                                })
+                                        }
                                     }
                                 }
                             }

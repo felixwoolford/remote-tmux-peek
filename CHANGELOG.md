@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the keyboard open when switching between Draft and Direct.
+
 ## 0.2.1
 
 - Tap the composer’s mode button to switch directly between Draft and Direct.

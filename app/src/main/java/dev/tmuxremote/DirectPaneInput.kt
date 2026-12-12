@@ -13,6 +13,7 @@ import android.view.inputmethod.TextAttribute
 import android.widget.EditText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -57,18 +58,35 @@ internal class DirectKeyboard {
         view = null
     }
 
+    // Transfer focus before the outgoing Compose text field stops its input session.
+    fun focusForHandoff() {
+        val editor = view ?: return
+        if (editor.hasWindowFocus()) {
+            editor.isFocusableInTouchMode = true
+            editor.requestFocus()
+        }
+    }
+
+    fun park() {
+        val editor = view ?: return
+        showRequested = false
+        if (!editor.hasFocus()) editor.isFocusable = false
+    }
+
     fun show() {
         val editor = view ?: return
         showRequested = true
         onWindowFocused(editor)
     }
 
-    // The mode menu has its own window. Defer the request until the editor's window regains focus.
+    // The activity may still be waiting to regain focus after closing an overlay.
     fun onWindowFocused(editor: EditText) {
         if (view !== editor || !showRequested) return
         fun canShow() = view === editor && showRequested && editor.isAttachedToWindow && editor.hasWindowFocus()
         editor.post {
-            if (!canShow() || !editor.requestFocus()) return@post
+            if (!canShow()) return@post
+            editor.isFocusableInTouchMode = true
+            if (!editor.requestFocus()) return@post
             editor.post {
                 if (canShow() && editor.isFocused) {
                     showRequested = false
@@ -99,21 +117,23 @@ internal fun DirectKeyboardButton(keyboard: DirectKeyboard) {
 
 @Composable
 internal fun DirectPaneInput(
-    online: Boolean, connection: DirectConnection, keyboard: DirectKeyboard,
+    enabled: Boolean, online: Boolean, connection: DirectConnection, keyboard: DirectKeyboard,
     dispatch: suspend (DirectConnection, List<MacroStep>) -> Boolean,
 ) {
-    var armedConnection by remember { mutableStateOf(connection) }
-    var activation by remember { mutableIntStateOf(0) }
-    var stopped by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val active = online && armedConnection === connection && !stopped
-    val queue = remember(connection, activation) { DirectInputQueue() }
+    var armedConnection by remember(enabled) { mutableStateOf(connection) }
+    var activation by remember(enabled) { mutableIntStateOf(0) }
+    var stopped by remember(enabled) { mutableStateOf(false) }
+    var message by remember(enabled) { mutableStateOf<String?>(null) }
+    val active = enabled && online && armedConnection === connection && !stopped
+    val queue = remember(enabled, connection, activation) { DirectInputQueue() }
     var armedModifier by remember(queue) { mutableStateOf<PaneModifier?>(null) }
     val send by rememberUpdatedState(dispatch)
     DisposableEffect(queue) { onDispose { queue.discard() } }
     // Show on entry or explicit resume, not on every update while Direct is open.
-    LaunchedEffect(active, keyboard.ready) {
-        if (active && keyboard.ready) keyboard.show()
+    LaunchedEffect(enabled, active, keyboard.ready) {
+        if (keyboard.ready && enabled) {
+            if (active) keyboard.show() else keyboard.hide()
+        }
     }
     LaunchedEffect(queue, active) {
         if (!active) {
@@ -143,36 +163,38 @@ internal fun DirectPaneInput(
         }
     }
 
-    if (!active) {
-        TextButton(onClick = {
-            armedConnection = connection
-            activation++
-            stopped = false
-            message = null
-        }, enabled = online) { Text(if (online) "Resume direct input" else "Direct input paused") }
-    } else {
-        Box(Modifier.fillMaxWidth().height(PANE_KEY_STRIP_HEIGHT)) {
-            // Keep a real, focusable IME target without taking a row away from the pane.
-            AndroidView(factory = { DirectKeyboardField(it, keyboard::onWindowFocused).also(keyboard::attach) }, modifier = Modifier.size(1.dp),
-                onRelease = keyboard::detach, update = { field ->
-                    field.onInput = ::offer
-                    field.onUnsupported = { message = "Use Draft for multiline or long pasted text." }
-                })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                DirectKeyButton(Modifier.weight(1f), PaneKey.ESCAPE, "Esc") { offer(it) }
-                DirectKeyButton(Modifier.weight(1f), PaneKey.TAB, "Tab") { offer(it) }
-                for ((key, glyph) in directArrows) {
-                    DirectKeyButton(Modifier.weight(1f), key, glyph) { offer(it) }
-                }
-                val keyboardShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                PaneModifierMenu(Modifier.weight(1f), armedModifier, enabled = true, keepKeyboardOpen = keyboardShown) {
-                    armedModifier = it
+    Box(Modifier.fillMaxWidth()) {
+        // Keep the native editor attached across mode changes so Android can transfer the IME directly.
+        AndroidView(factory = { DirectKeyboardField(it, keyboard::onWindowFocused).also(keyboard::attach) }, modifier = Modifier.size(1.dp),
+            onRelease = keyboard::detach, update = { field ->
+                field.onInput = ::offer
+                field.onUnsupported = { if (active) message = "Use Draft for multiline or long pasted text." }
+            })
+        if (enabled) Column {
+            if (!active) {
+                TextButton(onClick = {
+                    armedConnection = connection
+                    activation++
+                    stopped = false
                     message = null
+                }, enabled = online) { Text(if (online) "Resume direct input" else "Direct input paused") }
+            } else {
+                Row(Modifier.fillMaxWidth().height(PANE_KEY_STRIP_HEIGHT), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    DirectKeyButton(Modifier.weight(1f), PaneKey.ESCAPE, "Esc") { offer(it) }
+                    DirectKeyButton(Modifier.weight(1f), PaneKey.TAB, "Tab") { offer(it) }
+                    for ((key, glyph) in directArrows) {
+                        DirectKeyButton(Modifier.weight(1f), key, glyph) { offer(it) }
+                    }
+                    val keyboardShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    PaneModifierMenu(Modifier.weight(1f), armedModifier, enabled = true, keepKeyboardOpen = keyboardShown) {
+                        armedModifier = it
+                        message = null
+                    }
                 }
             }
+            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
-    message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable
@@ -197,7 +219,7 @@ private class DirectKeyboardField(context: Context, private val onWindowFocused:
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         alpha = 0f
-        isFocusableInTouchMode = true
+        isFocusable = false
         isClickable = false
         isLongClickable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
