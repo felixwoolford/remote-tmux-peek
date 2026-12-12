@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- Rename the app to TmuxPeek without changing the package ID.
 - Keep the keyboard open when switching between Draft and Direct.
+- Align terminal borders and block glyphs with monospace text.
 
 ## 0.2.1
 

@@ -630,20 +630,21 @@ private fun PaneOutput(
     val display = state.heldOutput ?: output ?: waitingForOutput
     val trim = state.pinnedTrim
     val cursor = display.cursor.takeIf { liveGrid != null && state.heldOutput == null }
-    val lines = remember(display, colors, trim, cursor) {
+    val style = terminalTextStyle(textSize, colors)
+    val cellMetrics = rememberTerminalCellMetrics(style)
+    val lines = remember(display, colors, trim, cursor, cellMetrics) {
         display.displayRows(trim).map { row ->
             val line = row.line.annotated(colors)
-            row.fromBottom to if (row.fromBottom == cursor?.fromBottom) line.withCursorAt(cursor.column) else line
+            val marked = if (row.fromBottom == cursor?.fromBottom) line.withCursorAt(cursor.column) else line
+            row.fromBottom to cellMetrics.alignDecorations(marked)
         }
     }
-    val style = terminalTextStyle(textSize, colors)
     // The closed grip's hit area overlaps the pane, but its visible pill stays below the last line.
     val padding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (showGrip) 8.dp else 4.dp)
     val background = terminalSurface(colors)
     val wheelLayouts = remember { mutableMapOf<Int, TextLayoutResult>() }
     val density = LocalDensity.current
     val inset = with(density) { 8.dp.toPx() }
-    val approximateCellWidth = with(density) { textSize.sp.toPx() * 0.6f }.coerceAtLeast(1f)
     val wheelTarget = wheelConnection?.takeIf { liveGrid != null && liveGrid.width > 0 && liveGrid.height > 0 &&
         output?.sgrMouse == true && state.heldOutput == null }
     val wheelScope = rememberCoroutineScope()
@@ -660,7 +661,7 @@ private fun PaneOutput(
                 val x = at.x - inset + if (wrap) 0 else state.horizontal.value
                 val top = bottom - item.offset - item.size
                 val column = wheelLayouts[fromBottom]?.let { paneColumnAt(it, Offset(x, at.y - top)) }
-                    ?: (x / approximateCellWidth).toInt().coerceIn(0, liveGrid.width - 1)
+                    ?: (x / cellMetrics.cellWidth).toInt().coerceIn(0, liveGrid.width - 1)
                 PaneMouseCell.onLiveRow(column, fromBottom, liveGrid.width, liveGrid.height)
             } else {
                 // A blank viewport margin has no glyph to map; wheel over the pane itself.
@@ -755,7 +756,7 @@ private fun PaneToolbarTitle(title: String, modifier: Modifier) {
 internal fun terminalTextStyle(textSize: Int, colors: Boolean) =
     MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace,
         color = if (colors) terminalForeground else MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = textSize.sp, lineHeight = (textSize + 4).sp)
+        fontSize = textSize.sp, lineHeight = (textSize + 4).sp, letterSpacing = 0.sp)
 
 @Composable
 internal fun terminalSurface(colors: Boolean) =

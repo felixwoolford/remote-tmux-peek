@@ -29,7 +29,7 @@ The app checks that the pane accepts bracketed paste or mouse input before sendi
 
 ### Tradeoffs
 
-TmuxPeeker renders styled snapshots of what tmux displays, not a full terminal. By default it refreshes about every two seconds. Enable **Live refresh** in Pane options to use tmux events for faster updates in the focused pane, with polling as a fallback.
+TmuxPeek renders styled snapshots of what tmux displays, not a full terminal. By default it refreshes about every two seconds. Enable **Live refresh** in Pane options to use tmux events for faster updates in the focused pane, with polling as a fallback.
 
 Full-screen programs can work well, but the snapshot doesn't include their internal scrollback. Swipe with two fingers to scroll inside programs that enable SGR mouse reporting.
 
@@ -46,7 +46,7 @@ Install `app/build/outputs/apk/debug/app-debug.apk` on Android 8 or later, or do
 ## Set up a host
 
 1. Connect your phone to Tailscale. The host needs tmux and a standard SSH server.
-2. In TmuxPeeker, open **Hosts → Add host** (or use the first-run form). Copy the app’s public key into `~/.ssh/authorized_keys` for the SSH user who owns your tmux sessions.
+2. In TmuxPeek, open **Hosts → Add host** (or use the first-run form). Copy the app’s public key into `~/.ssh/authorized_keys` for the SSH user who owns your tmux sessions.
 3. On the host, run `ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256`. Enter the verified `SHA256:…` fingerprint, the host’s Tailscale address or name, and the SSH user and port. Tap **Save and connect**.
 
 ## Use

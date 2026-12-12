@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -94,13 +93,10 @@ private fun WindowGrid(
     modifier: Modifier, preview: WindowPreview.Ready, textSize: Int, colors: Boolean, online: Boolean,
     horizontal: ScrollState, vertical: ScrollState, onFocus: (PaneRef) -> Unit,
 ) {
-    val measurer = rememberTextMeasurer()
     val style = terminalTextStyle(textSize, colors)
+    val cellMetrics = rememberTerminalCellMetrics(style)
     val density = LocalDensity.current
-    // Average several glyphs so integer rounding of one glyph doesn't drift over long rows.
-    val columnWidth = remember(style, measurer) {
-        measurer.measure("M".repeat(40), style, softWrap = false, maxLines = 1).size.width / 40f
-    }.coerceAtLeast(1f)
+    val columnWidth = cellMetrics.cellWidth
     val rowHeight = with(density) { (textSize + 4).sp.roundToPx().coerceAtLeast(1) }
     val rowHeightDp = with(density) { rowHeight.toDp() }
     fun x(col: Int) = (col * columnWidth).roundToInt()
@@ -120,11 +116,14 @@ private fun WindowGrid(
                 Layout(modifier = Modifier.background(dividers), content = {
                     for ((pane, lines) in preview.tiles) {
                         key(pane.ref) {
+                            val styled = remember(lines, colors, cellMetrics) {
+                                lines.map { cellMetrics.alignDecorations(it.annotated(colors)) }
+                            }
                             Column(Modifier.clipToBounds().background(surface)
                                 .clickable(enabled = online, role = Role.Button, onClickLabel = "Open ${pane.title}",
                                     onClick = { onFocus(pane.ref) })) {
-                                for (line in lines) {
-                                    Text(line.annotated(colors), Modifier.fillMaxWidth().height(rowHeightDp),
+                                for (line in styled) {
+                                    Text(line, Modifier.fillMaxWidth().height(rowHeightDp),
                                         style = style, softWrap = false, maxLines = 1)
                                 }
                             }
